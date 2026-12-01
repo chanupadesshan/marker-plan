@@ -43,7 +43,7 @@ files without an extracted TP number remain selectable. Then select materials an
 individual PO contracts before generating a cutting plan. **Saved plans** lets you
 reopen and download previous generations without making those selections again. **Open** navigates
 to a dedicated saved-plan page at `/marker-plans/{id}`. It supports direct links, refresh,
-Excel download and progress updates for running plans. **Back to Marker Plan** returns to the
+Excel download and progress updates for running plans. Each material is planned only on the contracts it is used on: a contract is skipped for a material when the BOM colourway matching the contract's Color ID is marked NOT USED, so one plan can hold materials that use different contracts. The Excel has one column group for each material and colour: contracts whose material colour (from the BOM colourway matching the contract's Color ID) differs get their own columns, and each marker's saved plies are divided between them so every colour gets exactly its ordered sizes. If the saved plies cannot be divided exactly, the material keeps one combined column. **Back to Marker Plan** returns to the
 Marker Plan tab. Saved-plan pages require Marker Plan view access.
 
 Users with Marker Plan edit access can choose **Run again** or **Delete** in saved history

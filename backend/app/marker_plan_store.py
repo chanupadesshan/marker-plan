@@ -56,14 +56,30 @@ def log_event(audit, job):
         session.commit()
 
 
+def tech_pack_extraction(tech_pack_id):
+    """
+    Purpose: Read a Tech Pack's saved extraction.
+    Input: tech_pack_id - the Tech Pack's id.
+    Output: the extraction dict, or an empty dict when the Tech Pack or its extraction cannot be read.
+    """
+    from .models import BomExtraction
+    try:
+        with SessionLocal() as session:
+            row = session.scalars(select(BomExtraction).where(BomExtraction.document_id == tech_pack_id)).first()
+            return dict(row.extracted_json) if row else {}
+    except Exception:
+        return {}
+
+
 def current_ply_info(materials):
     from .ply_lookup import ply_info_for
     with SessionLocal() as session:
         return ply_info_for(session, {'materials': materials}, strict=True)
 
 
-def best_incumbents(payload, demand):
-    """Find the best validated result for identical cutting inputs, irrespective of search time."""
+def best_incumbents(payload, demands):
+    """Find the best validated result for identical cutting inputs, irrespective of search time.
+    demands - one OrderDemand per material (each material is planned on only the contracts it is used on)."""
     from .marker_plan import PlanMaterial, planner_input
     from .marker_planner import Lay, validate_plan
     wanted = payload.materials
@@ -72,7 +88,7 @@ def best_incumbents(payload, demand):
         statement = select(MarkerPlanRecord).where(MarkerPlanRecord.status == 'complete').execution_options(yield_per=100)
         for record in session.scalars(statement):
             job = record.snapshot_json
-            if job.get('sizes') != list(demand.sizes) or job.get('quantities') != list(demand.quantities):
+            if job.get('sizes') != list(demands[0].sizes):
                 continue
             request = job.get('request') or {}
             if Decimal(str(request.get('table_length_m', 0))) != payload.table_length_m or request.get('min_plies') != payload.min_plies:
@@ -87,7 +103,10 @@ def best_incumbents(payload, demand):
                     for index, material in enumerate(wanted):
                         if normalized != material:
                             continue
-                        validate_plan(planner_input(demand, payload.materials[index], payload), list(lays))
+                        # Older snapshots planned every material on all contracts and have no per-material quantities.
+                        if entry.get('quantities', job.get('quantities')) != list(demands[index].quantities):
+                            continue
+                        validate_plan(planner_input(demands[index], payload.materials[index], payload), list(lays))
                         quality = (len({lay.marker for lay in lays}), len(lays))
                         if index not in best or quality < best[index][0]:
                             best[index] = (quality, lays)

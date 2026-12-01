@@ -176,10 +176,11 @@ export default function App({ user, onSignOut }) {
   async function onUpload(kind, file) {
     setBusy(true); setError(''); setMessage('');
     try {
-      const row = await api.upload(file);
+      const isWorkbook = /\.xlsx$/i.test(file.name || '');
+      const row = isWorkbook ? await api.importXlsx(file) : await api.upload(file);
       setDocumentData(null); selectDocument(row.id);
       setPoId(null); setStage('techpack'); setTab('style');
-      setMessage('Upload saved. Extraction queued.');
+      setMessage(isWorkbook ? 'Workbook imported as one Tech Pack. Review it.' : 'Upload saved. Extraction queued.');
       refreshLists();
       return true;
     } catch (e) {

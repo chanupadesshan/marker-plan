@@ -16,7 +16,9 @@ from . import marker_plan_store as store
 from .audit import record
 from .auth import require_user
 from .marker_plan import (PLAN_STATUSES, PlanInputError, PlanRequest, consumption_in_metres, failure,
-                          material_capacity, order_demand, planner_input, progress_dict, run_material)
+                          material_capacity, material_demand, order_demand, planner_input, progress_dict, run_material,
+                          used_orders)
+from .marker_plan import ColourParts, colour_parts, run_by_colour, with_all_colorways
 from .marker_plan import PlanMaterial, nesting_details
 
 router = APIRouter(prefix='/api/marker-plans', tags=['Marker plans'])
@@ -149,7 +151,11 @@ def run_job(job_id):
                 with _lock:
                     entry['live'] = progress_dict(event)
 
-            result = run_material(inputs[entry['number']], on_progress, entry['marker_prefix'])
+            item = inputs[entry['number']]
+            if isinstance(item, ColourParts):
+                result = run_by_colour(item, on_progress, entry['marker_prefix'])
+            else:
+                result = run_material(item, on_progress, entry['marker_prefix'])
             source = PlanMaterial.model_validate(job['request']['materials'][entry['number'] - 1])
             details = nesting_details(source, job['sizes'])
             for marker in result['markers']:
@@ -197,8 +203,14 @@ def create_plan(payload: PlanRequest, user=Depends(require_user)):
     except PlanInputError as exc:
         raise HTTPException(400, str(exc)) from exc
     job_id = str(uuid.uuid4())
+    # A material row picked from one BOM page knows only that page's colourways; complete them from the whole Tech Pack.
+    if payload.tech_pack_id:
+        extraction = store.tech_pack_extraction(payload.tech_pack_id)
+        payload = payload.model_copy(update={'materials': with_all_colorways(payload.materials, extraction)})
+    # Each material is planned on only the contracts it is used on (the BOM marks the others NOT USED).
+    demands = [material_demand(payload.orders, material, demand.sizes) for material in payload.materials]
     try:
-        incumbents = store.best_incumbents(payload, demand)
+        incumbents = store.best_incumbents(payload, demands)
     except Exception as exc:
         raise HTTPException(503, 'Unable to check previous saved results. Please try again.') from exc
     materials, inputs = [], {}
@@ -209,12 +221,20 @@ def create_plan(payload: PlanRequest, user=Depends(require_user)):
                  'consumption': f'{material.consumption.normalize():f}', 'unit': material.unit,
                  'consumption_m': f'{consumption_in_metres(material).normalize():f}',
                  'max_plies': material.max_plies,
+                 'contracts': [order.label for order in used_orders(material, payload.orders)],
+                 'quantities': list(demands[number - 1].quantities),
                  'capacity': material_capacity(payload.table_length_m, material),
                  'capacity_basis': 'verified_nesting' if material.nesting_markers else 'estimated_consumption',
                  'state': 'queued', 'live': None, 'result': None}
         try:
-            inputs[number] = planner_input(demand, material, payload)
-            if number in incumbents:
+            if not sum(demands[number - 1].quantities):
+                raise ValueError('This material is not used on any of the selected contracts (the BOM marks it NOT USED).')
+            inputs[number] = planner_input(demands[number - 1], material, payload)
+            # A material with several material colours is planned colour by colour (see marker_plan.run_by_colour).
+            by_colour = colour_parts(demands[number - 1], inputs[number], material, used_orders(material, payload.orders), payload)
+            if by_colour is not None:
+                inputs[number] = by_colour
+            elif number in incumbents:
                 inputs[number] = replace(inputs[number], incumbent_lays=incumbents[number])
         except ValueError as exc:
             entry['state'], entry['result'] = 'done', failure('INVALID_INPUT', str(exc))

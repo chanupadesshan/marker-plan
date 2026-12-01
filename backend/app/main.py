@@ -27,6 +27,8 @@ from .usage_archive import archive_usage
 from .techpack_pipeline import process_document, write_material_rows
 from .techpack_schema import DocumentExtraction
 from .techpack_merge import canonicalize_corrections
+from .techpack_pdf import render_page
+from .techpack_xlsx import build_pdf, parse_workbook
 
 
 def prepare_material_category_column():
@@ -158,6 +160,73 @@ async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = 
         result = record_summary(row)
     background_tasks.add_task(process_document, str(doc_id))
     return result
+
+
+def store_generated_tech_pack(extraction: DocumentExtraction, pdf: bytes, pdf_name: str, source_name: str,
+                              source_payload: bytes, source_mime: str, user_id, model_name: str):
+    """
+    Purpose: Save a Tech Pack that was built from data instead of read from a PDF: the generated PDF, its page images,
+    the original source file, and the extraction with its material rows. It is ready for review (needs_review).
+    Input: extraction - the DocumentExtraction (its page_tables decide the pages); pdf - the generated PDF bytes;
+    pdf_name - its file name; source_name, source_payload, source_mime - the original file kept beside it;
+    user_id - the uploader or None; model_name - what is recorded as the extractor, e.g. 'xlsx-import'.
+    Output: the Tech Pack's summary. Raises 503 if storage fails (stored files are removed).
+    """
+    doc_id = uuid.uuid4()
+    key = f"{doc_id}/source/{pdf_name}"
+    raw_pages = []
+    try:
+        put_bytes(key, pdf, "application/pdf")
+        put_bytes(f"{doc_id}/source/{source_name}", source_payload, source_mime)
+        for table in extraction.page_tables:
+            image, _ = render_page(pdf, table.page_number - 1)
+            image_key = f"{doc_id}/page-images/page-{table.page_number}.jpg"
+            put_bytes(image_key, image, "image/jpeg")
+            raw_pages.append({'page': table.page_number, 'image_key': image_key, 'groups': [], 'status': 'completed',
+                              'result': {'section_found': True, 'style_number': extraction.style_number,
+                                         'materials': [m.model_dump(mode='json') for m in table.materials],
+                                         'colorway_headers': [h.model_dump(mode='json') for h in table.colorway_headers],
+                                         'warnings': []}})
+    except Exception as exc:
+        delete_prefix(f"{doc_id}/")
+        raise HTTPException(503, "Unable to save files to object storage") from exc
+    pages = [t.page_number for t in extraction.page_tables]
+    with SessionLocal() as session:
+        row = TechPack(id=doc_id, original_filename=pdf_name, minio_key=key, sha256=hashlib.sha256(pdf).hexdigest(),
+                       status="needs_review", page_count=len(pages), selected_pages=pages, uploaded_by=user_id)
+        row.extraction = BomExtraction(document_id=doc_id, model_name=model_name,
+                                       extracted_json=extraction.model_dump(mode="json"),
+                                       raw_page_results=raw_pages, warnings=extraction.warnings)
+        session.add(row)
+        session.flush()
+        write_material_rows(session, doc_id, extraction)
+        session.commit()
+        return record_summary(row)
+
+
+@app.post("/api/documents/import-xlsx", status_code=201, dependencies=tech_pack_access)
+async def import_workbook(file: UploadFile = File(...), user=Depends(require_user)):
+    """
+    Purpose: Import a BOM workbook (.xlsx) as ONE combined Tech Pack: every component row of every sheet becomes a
+    material, and a PDF of the combined BOM is generated and stored like an uploaded Tech Pack.
+    Input: file - the workbook (multipart field 'file', within the size limit); user - the signed-in uploader.
+    Output: the Tech Pack's summary (HTTP 201), ready for review (status needs_review). Raises 400 if the file is not a
+    readable workbook with component rows, 413 if too large, 503 if storage fails.
+    """
+    size = get_settings().max_upload_mb * 1024 * 1024
+    payload = await file.read(size + 1)
+    if len(payload) > size:
+        raise HTTPException(413, f"File exceeds maximum size ({get_settings().max_upload_mb} MB)")
+    name = Path((file.filename or "bom.xlsx").replace("\\", "/")).name[:250]
+    if not name.lower().endswith(".xlsx"):
+        raise HTTPException(400, "Upload must be an .xlsx workbook")
+    try:
+        extraction = parse_workbook(payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    stem = name[:-5]
+    return store_generated_tech_pack(extraction, build_pdf(extraction, stem), f"{stem}.pdf", name, payload,
+                                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", user.id, "xlsx-import")
 
 
 @app.get("/api/documents", dependencies=tech_pack_access)
