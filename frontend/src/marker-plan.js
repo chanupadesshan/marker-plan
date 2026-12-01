@@ -1,7 +1,7 @@
 // Cutting-plan helpers: map the chosen POs and materials into the solver request and describe results.
 // The solver plans size combinations and plies only; Lectra nests the pattern pieces afterwards.
 
-export const DEFAULT_PLAN_SETTINGS = { table_length_m: '', min_plies: '10', time_limit_seconds: '60', materials: {} };
+export const DEFAULT_PLAN_SETTINGS = { table_length_m: '', min_plies: '10', time_limit_seconds: '300', materials: {} };
 export const LENGTH_UNITS = ['m', 'cm', 'mm', 'yd'];
 // Exact metres per unit as [numerator, denominator], matching the server.
 const UNIT_FACTORS = { m: [1n, 1n], cm: [1n, 100n], mm: [1n, 1000n], yd: [9144n, 10000n] };

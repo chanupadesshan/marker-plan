@@ -228,6 +228,12 @@ def test_delete_finished_plan_removes_durable_and_cached_results(client):
     assert client.delete(f'/api/marker-plans/{job_id}').status_code == 404
 
 
+def test_search_time_defaults_to_the_five_minute_maximum():
+    plan = request([order('1', ('S', 10))], [material()])
+    assert PlanRequest(orders=plan.orders, materials=plan.materials, table_length_m=Decimal('8'),
+                       min_plies=10).time_limit_seconds == 300
+
+
 def test_generating_a_plan_is_logged_with_its_inputs(client):
     data = body(tech_pack_filename='tp-1459.pdf', style_number='1459')
     job_id = client.post('/api/marker-plans', json=data).json()['id']

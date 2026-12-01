@@ -134,8 +134,9 @@ the pattern pieces, and it does not calculate marker length, nesting or fabric u
 
 Settings:
 
-- **Usable table length (m)**, **normal minimum plies** and **search time per material** (1–300 s,
-  default 20) apply to the whole order.
+- **Usable table length (m)**, **normal minimum plies** and **search time per material** (60–300 s,
+  default 300) apply to the whole order. The search time is a maximum: a material stops as soon as its
+  plan is proven best, so easy orders still finish in seconds and only hard ones use the full time.
 - Each material has a **consumption per garment** (m, cm, mm or yd; prefilled from the BOM when its
   unit is a length) and a **maximum plies per lay**. Capacity = floor(table length ÷ consumption),
   an estimate of garment sets on one marker before nesting.

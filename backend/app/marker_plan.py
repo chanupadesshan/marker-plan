@@ -20,8 +20,11 @@ from .techpack_schema import StrictModel, Colorway
 LENGTH_UNITS = {'m': Decimal('1'), 'cm': Decimal('0.01'), 'mm': Decimal('0.001'), 'yd': Decimal('0.9144')}
 # Statuses that come with a complete, validated plan.
 PLAN_STATUSES = ('OPTIMAL', 'FEASIBLE')
-# The least search time per material a plan may ask for, and the value used when none is given.
+# The least and most search time per material a plan may ask for, and the value used when none is given.
+# The default is the most: easy orders stop as soon as their plan is proven, so only hard ones use the full time.
 MIN_TIME_LIMIT_SECONDS = 60.0
+MAX_TIME_LIMIT_SECONDS = 300.0
+DEFAULT_TIME_LIMIT_SECONDS = MAX_TIME_LIMIT_SECONDS
 
 
 # Purpose: One printed size line of a chosen purchase order, sent as extracted (text quantity).
@@ -86,7 +89,7 @@ class PlanMaterial(StrictModel):
 
 # Purpose: A request to plan the cutting of the chosen POs for each chosen material.
 # Input: orders, materials, table_length_m (usable table length in metres), min_plies (normal minimum
-# layers per lay) and time_limit_seconds (solver budget for each material, 60 to 300 seconds; 60 if not given).
+# layers per lay) and time_limit_seconds (solver budget for each material, 60 to 300 seconds; 300 if not given).
 # Output: a validated PlanRequest.
 class PlanRequest(StrictModel):
     tech_pack_id: UUID | None = None
@@ -97,7 +100,7 @@ class PlanRequest(StrictModel):
     materials: list[PlanMaterial] = Field(min_length=1, max_length=50)
     table_length_m: Decimal = Field(gt=0, le=1000)
     min_plies: int = Field(ge=1, le=1_000_000)
-    time_limit_seconds: float = Field(default=MIN_TIME_LIMIT_SECONDS, ge=MIN_TIME_LIMIT_SECONDS, le=300)
+    time_limit_seconds: float = Field(default=DEFAULT_TIME_LIMIT_SECONDS, ge=MIN_TIME_LIMIT_SECONDS, le=MAX_TIME_LIMIT_SECONDS)
 
     @model_validator(mode='after')
     def validate_nesting(self):
