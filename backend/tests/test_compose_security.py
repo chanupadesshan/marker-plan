@@ -19,6 +19,6 @@ def test_storage_services_have_no_published_ports_by_default():
 def test_local_storage_ports_bind_only_to_loopback():
     override = (ROOT / 'docker-compose.local.yml').read_text()
     assert '127.0.0.1:5432:5432' in override
-    assert '127.0.0.1:9000:9000' in override
+    assert '127.0.0.1:9002:9000' in override
     assert '127.0.0.1:9001:9001' in override
     assert '@postgres:5432/' in override
