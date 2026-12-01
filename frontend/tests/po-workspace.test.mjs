@@ -21,6 +21,7 @@ test('PO review shows only requested fields with source page links', async () =>
     assert.match(html, /Quality ID/); assert.match(html, /Color ID/);
     assert.doesNotMatch(html, /Unit price|Currency|Registered|Shipping|Modified by|Signed by|Printed total amount/);
     assert.match(html, /Approve PO/); assert.doesNotMatch(html, /<details[^>]*open/);
+    assert.doesNotMatch(html, /Technical details|technical-details|Token usage/);
     // Approve is offered at the top and again after the contracts.
     assert.equal((html.match(/>Approve PO</g) || []).length, 2);
     assert.ok(html.lastIndexOf('>Approve PO<') > html.lastIndexOf('TEST-02'));

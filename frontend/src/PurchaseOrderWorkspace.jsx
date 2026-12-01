@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { openFile } from './api.js';
-import TokenUsage from './TokenUsage.jsx';
 import PurchaseOrderEditor from './PurchaseOrderEditor.jsx';
+import ReviewSummary from './ReviewSummary.jsx';
 import TechPackProgress from './TechPackProgress.jsx';
+import { buildPoReview } from './verification.js';
 
 /** Purpose: Show a field value. Input: item - any value. Output: the value, or '—' when it is missing or empty. */
 const value = item => item == null || item === '' ? '—' : item;
@@ -22,9 +23,7 @@ export default function PurchaseOrderWorkspace({ current, busy = false, canEdit 
   const orders = extraction?.orders || [];
   const processing = ['queued', 'processing'].includes(current.status);
   const base = `/api/purchase-orders/${current.id}`;
-  // ID mismatches and skipped pages have their own messages, so they are not repeated in the notes.
-  const notes = (extraction?.warnings || []).filter(text => !text.startsWith('ID mismatch: ') && !/^Page \d+ skipped/.test(text));
-  const skipped = current.skipped_pages || [];
+  const review = buildPoReview(current);
   // Same button at the top and after the contracts, so a long PO can be approved without scrolling back up.
   const approveButton = <button className="primary-button" disabled={!canEdit || editing || busy || processing || !current.approval_ready || !orders.length || current.status === 'approved'} onClick={onApprove}>{current.status === 'approved' ? 'Approved' : 'Approve PO'}</button>;
   return <>
@@ -38,23 +37,16 @@ export default function PurchaseOrderWorkspace({ current, busy = false, canEdit 
     </section>
     {current.error && <div className="alert error" role="alert"><div><strong>PO extraction needs attention</strong><p>{current.error}</p><p>Completed page results remain available. Retry to process only failed or pending pages.</p>
       {canEdit && current.status === 'failed' && <button className="secondary-button" disabled={busy} onClick={onRetry}>Retry failed pages</button>}</div></div>}
-    {!!skipped.length && !processing && <div className="alert warning" role="status"><div>
-      <strong>{skipped.length} of {current.page_count} {skipped.length === 1 ? 'page was' : 'pages were'} skipped: not for this Tech Pack</strong>
-      <p>Only the pages whose Model ID and Quality ID fit this Tech Pack were read. The others belong to other styles or Quality IDs.</p>
-      <ul>{skipped.map(item => <li key={item.page}>Page {item.page}{item.contract_number ? ` · contract ${item.contract_number}` : ''}{' — '}
-        {[item.model_id && `Model ID ${item.model_id}`, item.quality_id && `Quality ID ${item.quality_id}`].filter(Boolean).join(', ') || 'IDs not read'}</li>)}</ul>
-      <p>If a page was skipped by mistake, for example its header was misread, you can read the skipped pages too.</p>
-      {canEdit && ['needs_review', 'failed'].includes(current.status) && <button className="secondary-button" disabled={busy} onClick={onExtractSkipped}>Extract the skipped pages too</button>}</div></div>}
-    {current.id_check === 'no_design' && !processing && <div className="alert warning" role="status"><div><strong>No Quality ID on this purchase order</strong>
-      <p>The Model ID matches the Tech Pack's style number, but the purchase order shows no Quality ID, so it cannot be checked against the Tech Pack. Compare it with the Tech Pack's Quality IDs before approving.</p></div></div>}
-    {!!current.id_mismatches?.length && <div className={`alert ${processing ? 'warning' : 'error'}`} role="alert"><div>
+    {processing && !!current.id_mismatches?.length && <div className={`alert ${processing ? 'warning' : 'error'}`} role="alert"><div>
       <strong>{processing ? 'Possible mismatch with its Tech Pack, found while reading' : 'This purchase order does not match its Tech Pack'}</strong>
       <ul>{current.id_mismatches.map((text, index) => <li key={index}>{text.replace(/^ID mismatch: /, '')}</li>)}</ul>
       <p>{processing
         ? 'Extraction is still running, so more contracts may be checked. When it finishes, delete this purchase order and upload the right one if it is the wrong file.'
         : 'It cannot be approved until the IDs match. Correct them if they were misread, or upload the right purchase order.'}</p></div></div>}
     {processing && <TechPackProgress current={current} kind="po"/>}
-    {!!notes.length && <details className="warning-box"><summary>{notes.length} notes to review</summary><ul>{notes.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
+    {extraction && !processing && !editing && <ReviewSummary review={review} pdfUrl={`${base}/pdf`} editLabel="Edit PO" busy={busy}
+      onEdit={canEdit && current.status !== 'failed' ? () => setEditing(true) : undefined}
+      canExtractSkipped={canEdit && ['needs_review', 'failed'].includes(current.status)} onExtractSkipped={onExtractSkipped}/>}
     {editing && <PurchaseOrderEditor extraction={extraction} busy={busy} onCancel={() => setEditing(false)}
       onSave={async payload => { await onSaveData(payload); setEditing(false); }}/>}
     {!editing && orders.map((order, index) => <section className="panel po-contract" key={index}>
@@ -67,11 +59,5 @@ export default function PurchaseOrderWorkspace({ current, busy = false, canEdit 
     </section>)}
     {!editing && orders.length > 0 && <div className="po-approve-bar"><p>{current.status === 'approved' ? 'This purchase order has been approved.' : 'Check the values against the source PDF before approving.'}</p>{approveButton}</div>}
     {!editing && !processing && !orders.length &&<section className="empty-result"><h2>No purchase orders to review</h2><p>Check the source PDF and page outcomes below.</p></section>}
-    <details className="technical-details"><summary>Technical details · token usage and page outcomes</summary><div className="technical-content">
-      <p>Model: {current.model || 'Unavailable'}</p><TokenUsage entries={current.request_usage || []}/>
-      {extraction && <><p>{extraction.page_results?.length || 0} of {current.page_count ?? '—'} pages completed.</p>
-        <ul>{extraction.page_results?.map(page => <li key={page.page_number}>Page {page.page_number}: {page.result.page_kind}</li>)}</ul>
-        </>}
-    </div></details>
   </>;
 }

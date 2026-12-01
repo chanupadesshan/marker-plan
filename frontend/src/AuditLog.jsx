@@ -79,7 +79,7 @@ export default function AuditLog({ user, onSignOut }) {
               <option value="">All actions</option>
               {(data?.actions || []).map(name => <option key={name} value={name}>{actionLabel(name)}</option>)}
             </select>
-            <input type="search" aria-label="Search by file or person" placeholder="File, name or email" value={typed} onChange={event => setTyped(event.target.value)}/>
+            <input type="search" aria-label="Search by file or person" placeholder="File, name or email" maxLength={100} value={typed} onChange={event => setTyped(event.target.value)}/>
             <button type="submit" className="secondary-button">Search</button>
           </form>
         </div>
