@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import { FileText, ExternalLink, Download, Check, AlertTriangle, ChevronDown, SlidersHorizontal, ScanText } from 'lucide-react';
+import { FileText, ExternalLink, Check, AlertTriangle, ChevronDown, ScanText } from 'lucide-react';
 import { openFile } from './api.js';
 import WovensTable from './WovensTable.jsx';
 import BomEditor from './BomEditor.jsx';
 import TechPackProgress from './TechPackProgress.jsx';
-import TokenUsage from './TokenUsage.jsx';
 import MarkerMaterialSelection from './MarkerMaterialSelection.jsx';
 import MarkerPoSelection from './MarkerPoSelection.jsx';
 import MarkerCuttingPlan from './MarkerCuttingPlan.jsx';
 import { selectedPlanOrders } from './marker-plan.js';
 import { materialCategory, materialTables } from './marker-materials.js';
 import { designIds } from './po-link.js';
+import ReviewSummary from './ReviewSummary.jsx';
+import { buildTechPackReview } from './verification.js';
 
 /** Review extracted materials and allow permitted users to correct them before approval. */
 export default function DocumentWorkspace({ current, busy = false, onApprove, onSaveData, canEdit = false, markerSelection }) {
@@ -24,6 +25,7 @@ export default function DocumentWorkspace({ current, busy = false, onApprove, on
   const sectionCounts = { wovens: 0, knits: 0 };
   for (const table of materialTables(extraction)) for (const row of table.materials || []) sectionCounts[materialCategory(row)] += 1;
   const sections = [['wovens', sectionCounts.wovens], ['knits', sectionCounts.knits]].filter(([category, count]) => count || (category === 'wovens' && !sectionCounts.knits));
+  const review = buildTechPackReview(current);
   const approvalDisabled = !canEdit || editing || busy || current.status === 'approved' || current.status === 'failed' || processing || !hasRows;
   return <>
     <section className="document-overview">
@@ -55,6 +57,9 @@ export default function DocumentWorkspace({ current, busy = false, onApprove, on
       </div>
     </div>}
 
+    {hasRows && !processing && !editing && !markerSelection && <ReviewSummary review={review} pdfUrl={`/api/documents/${current.id}/pdf`} editLabel="Edit BOM" busy={busy}
+      onEdit={canEdit && current.status !== 'failed' ? () => setEditing(true) : undefined}/>}
+
     {editing ? <BomEditor extraction={extraction} busy={busy} onCancel={() => setEditing(false)}
       onSave={async payload => { await onSaveData(payload); setEditing(false); }}/>
       : processing ? <TechPackProgress current={current}/> : hasRows ? <>
@@ -63,7 +68,7 @@ export default function DocumentWorkspace({ current, busy = false, onApprove, on
         <div className="results-heading"><div><span className="eyebrow">EXTRACTED MATERIALS</span><h2>{category === 'knits' ? 'Knits BOM' : category === 'marker' ? 'Wovens and Knits BOM' : 'Wovens BOM'}</h2></div>
           <div className="result-counts"><span>{count} materials</span>{position === 0 && <span>{colorways.size} colorways</span>}</div>
         </div>
-        {position === 0 && !!extraction.warnings?.length && <details className="warning-box">
+        {markerSelection && position === 0 && !!extraction.warnings?.length && <details className="warning-box">
           <summary><AlertTriangle size={16}/>{extraction.warnings.length} extraction {extraction.warnings.length === 1 ? 'note' : 'notes'} to review<ChevronDown size={15}/></summary>
           <ul>{extraction.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         </details>}
@@ -88,18 +93,5 @@ export default function DocumentWorkspace({ current, busy = false, onApprove, on
       <a className="secondary-button" target="_blank" rel="noreferrer" href={`/api/documents/${current.id}/pdf`} onClick={e => openFile(e, `/api/documents/${current.id}/pdf`)}><ExternalLink size={15}/> Check source PDF</a>
     </section>}
 
-    <details className="technical-details">
-      <summary><SlidersHorizontal size={17}/><div><strong>Technical details</strong><span>Token usage, model information and data download</span></div><ChevronDown size={17}/></summary>
-      <div className="technical-content">
-        <dl className="technical-metadata"><div><dt>Extraction model</dt><dd>{current.model || 'Unavailable'}</dd></div>
-          <div><dt>Detected BOM pages</dt><dd>{pages.join(', ') || 'None'}</dd></div>
-          <div><dt>Tech Pack number</dt><dd>{extraction?.tech_pack_number || 'Unavailable'}</dd></div></dl>
-        <TokenUsage entries={current.request_usage || []}/>
-        {extraction && <section className="json-tools"><div><h3>Download extracted data</h3><p>Use Edit BOM above to correct the extracted values.</p></div>
-          <div className="button-group"><a className="secondary-button" href={`/api/documents/${current.id}/json`} onClick={e => openFile(e, `/api/documents/${current.id}/json`, `wovens-${current.id}.json`)}><Download size={15}/> Download JSON</a>
-            </div>
-        </section>}
-      </div>
-    </details>
   </>;
 }

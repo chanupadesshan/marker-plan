@@ -15,16 +15,18 @@ test('skipped pages are listed with the IDs read and can be extracted too', asyn
   try {
     const { default: Workspace } = await server.ssrLoadModule('/src/PurchaseOrderWorkspace.jsx');
     const html = renderToStaticMarkup(React.createElement(Workspace, { current: current(), canEdit: true, onExtractSkipped() {} }));
-    assert.match(html, /2 of 3 pages were skipped: not for this Tech Pack/);
+    assert.match(html, /summary-tile skipped/);
+    assert.doesNotMatch(html, /alert warning|warning-box/);
     assert.match(html, /Page 2 · contract 362929 — Model ID 1817, Quality ID 1534/);
     assert.match(html, /Page 3 — Model ID 1875/);
     assert.match(html, />Extract the skipped pages too</);
-    // The skipped-page notes are not repeated in the general notes.
-    assert.match(html, /1 notes to review/);
+    // The skipped-page notes are not repeated as items to confirm; the other note is.
+    assert.match(html, /Check colour/);
+    assert.doesNotMatch(html, /Page 2 skipped \(Model ID 1817\)/);
     // No button while it is being read, or for a viewer; nothing at all when no page was skipped.
     assert.doesNotMatch(renderToStaticMarkup(React.createElement(Workspace, { current: current(), canEdit: false })), /Extract the skipped pages too/);
     const running = renderToStaticMarkup(React.createElement(Workspace, { current: current({ status: 'processing' }), canEdit: true }));
-    assert.doesNotMatch(running, /pages were skipped/);
+    assert.doesNotMatch(running, /summary-tile skipped/);
     assert.doesNotMatch(renderToStaticMarkup(React.createElement(Workspace, { current: current({ skipped_pages: [] }), canEdit: true })), /skipped/);
   } finally { await server.close(); }
 });

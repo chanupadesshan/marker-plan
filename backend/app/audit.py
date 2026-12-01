@@ -130,7 +130,7 @@ def list_entries(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge
     """
     Purpose: Let an admin read the audit log, newest first.
     Input: limit and offset - paging; action - only this action (one of ACTIONS); user_id - only this person's actions;
-    search - text found in the file name or the person's name or email.
+    search - words that must each be found in the file name or the person's name or email, in any order.
     Output: {'total': matching entries, 'items': [...], 'actions': the action names}. Raises 403 for non-admins.
     """
     conditions = []
@@ -138,9 +138,12 @@ def list_entries(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge
         conditions.append(AuditLog.action == action)
     if user_id:
         conditions.append(AuditLog.user_id == user_id)
-    if search and search.strip():
-        like = f'%{search.strip()}%'
-        conditions.append(or_(AuditLog.target_name.ilike(like), AuditLog.user_email.ilike(like), AuditLog.user_name.ilike(like)))
+    # Every word must appear in the file name, name or email, in any order. % and _ are escaped so they match
+    # themselves instead of acting as LIKE wildcards.
+    for word in (search or '').split():
+        like = '%' + word.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        conditions.append(or_(*(column.ilike(like, escape='\\')
+                                for column in (AuditLog.target_name, AuditLog.user_email, AuditLog.user_name))))
     with SessionLocal() as session:
         total = session.scalar(select(func.count()).select_from(AuditLog).where(*conditions))
         rows = session.scalars(select(AuditLog).where(*conditions)

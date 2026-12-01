@@ -79,7 +79,7 @@ test('token usage distinguishes truncation and unavailable counts', async () => 
   } finally { await server.close(); }
 });
 
-test('review workspace prioritizes BOM and keeps technical details closed', async () => {
+test('review workspace shows the BOM without a technical details panel', async () => {
   const server = await createServer({ root: fileURLToPath(new URL('../', import.meta.url)),
     server: { middlewareMode: true, watch: null }, appType: 'custom' });
   try {
@@ -89,8 +89,8 @@ test('review workspace prioritizes BOM and keeps technical details closed', asyn
     const html = renderToStaticMarkup(React.createElement(DocumentWorkspace, { current }));
     assert.match(html, /Tech Pack.pdf/);
     assert.match(html, /Approve BOM/);
-    assert.ok(html.indexOf('wovens-table') < html.indexOf('Token usage'));
-    assert.match(html, /<details class="technical-details">/);
+    assert.match(html, /wovens-table/);
+    assert.doesNotMatch(html, /Technical details|technical-details|Token usage|Download JSON/);
     assert.doesNotMatch(html, /<details[^>]*open/);
     const failed = renderToStaticMarkup(React.createElement(DocumentWorkspace, { current: {
       ...current, status: 'failed', error: 'No material rows', extraction: { materials: [], warnings: [] },

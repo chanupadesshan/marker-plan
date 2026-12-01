@@ -34,6 +34,21 @@ test('search matches file names, extracted identifiers and status', () => {
   assert.deepEqual(filterDocuments(orders, 'FAILED').map(i => i.id), ['p2']);
 });
 
+test('search finds a document when the user types the labels the list shows', () => {
+  const styled = [...techPacks, { id: 't3', filename: 'Shirt.pdf', status: 'approved', style_number: '1449', design_numbers: ['1845', '1846'], tech_pack_number: '1530' }];
+  assert.deepEqual(filterDocuments(styled, 'Style 1449').map(i => i.id), ['t3']);
+  assert.deepEqual(filterDocuments(styled, 'Style S-100').map(i => i.id), ['t1']);
+  assert.deepEqual(filterDocuments(styled, 'Quality ID 1846').map(i => i.id), ['t3']);
+  assert.deepEqual(filterDocuments(styled, 'TP 1530').map(i => i.id), ['t3']);
+  assert.deepEqual(filterDocuments(styled, 'tp1530').map(i => i.id), ['t3']);
+  assert.deepEqual(filterDocuments(styled, 'Tech Pack 16404').map(i => i.id), ['t1']);
+  assert.deepEqual(filterDocuments(orders, 'TP 19447').map(i => i.id), ['p1']);
+  assert.deepEqual(filterDocuments(orders, 'contract 362929').map(i => i.id), ['p1']);
+  // A label word still has to match something: a style without a style number is not found by 'Style'.
+  assert.deepEqual(filterDocuments(styled, 'Style').map(i => i.id), ['t1', 't3']);
+  assert.deepEqual(filterDocuments(styled, 'Style 9999'), []);
+});
+
 test('every search term must match, blank search keeps the list, and no match returns nothing', () => {
   assert.deepEqual(filterDocuments(orders, 'second failed').map(i => i.id), ['p2']);
   assert.deepEqual(filterDocuments(orders, '362928 second'), []);

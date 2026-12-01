@@ -1,0 +1,39 @@
+/* The extraction summary above the Tech Pack and purchase order review screens. */
+.review-summary-card { --summary-ink: #2f2a38; --summary-bad: #d94365; --summary-note: #b97900; --summary-accent: #6d3bd1;
+  margin-bottom: 18px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.review-summary-card [hidden] { display: none !important; }
+.summary-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px 14px 8px; }
+.summary-tile { --tile: var(--summary-accent); min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 1px 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: #6a6473; font-family: inherit; text-align: left; }
+button.summary-tile { cursor: pointer; transition: border-color .15s, background .15s; }
+button.summary-tile:hover { border-color: #cfc7e2; background: #fcfbfe; }
+.summary-tile.fix { --tile: var(--summary-bad); }
+.summary-tile.check { --tile: var(--summary-note); }
+.summary-tile.active { border-color: var(--tile); box-shadow: inset 0 -2px 0 var(--tile); }
+.summary-tile > span { grid-column: 1; align-self: center; font-size: 12px; font-weight: 700; }
+.summary-tile > strong { grid-column: 2; grid-row: 1; color: var(--summary-ink); font-size: 20px; font-weight: 800; line-height: 1.1; }
+.summary-tile.fix > strong, .summary-tile.check > strong { color: var(--tile); }
+.summary-tile > small { grid-column: 1 / -1; overflow: hidden; color: #827c8b; font-size: 11px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.summary-tile > small b { color: #4b4553; font-weight: 700; }
+.summary-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 2px 16px 11px; }
+.summary-facts div { min-width: 0; display: flex; align-items: baseline; gap: 5px; }
+.summary-facts dt { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.summary-facts dd { max-width: 260px; margin: 0; overflow: hidden; color: var(--summary-ink); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.summary-list { border-top: 1px solid var(--line); }
+.summary-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px 6px; }
+.review-summary-card .summary-list-head h3 { margin: 0; color: var(--summary-ink); font-size: 13px; font-weight: 700; }
+.review-summary-card .summary-list-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.summary-list-head .secondary-button { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; font-size: 12px; }
+.summary-list ul { max-height: 230px; margin: 0; padding: 0 16px 10px; overflow-y: auto; list-style: none; }
+.summary-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f3f3f6; color: #4b4553; font-size: 12px; }
+.summary-list li:last-child { border-bottom: 0; }
+.summary-list li > svg { flex: none; color: var(--summary-note); }
+.summary-list.fix li > svg { color: var(--summary-bad); }
+.summary-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.summary-list li strong { color: var(--summary-ink); }
+.summary-page { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--summary-accent); font-size: 12px; font-weight: 600; text-decoration: none; }
+.summary-page:hover { text-decoration: underline; }
+.review-summary-card .summary-empty { margin: 0; padding: 2px 16px 12px; color: var(--muted); font-size: 12px; }
+@media (max-width: 760px) {
+  .summary-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary-list-head { flex-wrap: wrap; }
+}

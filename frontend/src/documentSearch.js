@@ -1,11 +1,24 @@
+/** Purpose: Put a label in front of each value, as the list shows it. Input: label, e.g. 'Style'; values. Output: e.g. ['Style 1449']. */
+const labelled = (label, values) => values.filter(Boolean).map(value => `${label} ${value}`);
+
+/** Purpose: A Tech Pack number as people type it: 'TP 1530', 'TP1530', 'Tech Pack 1530'. Input: values. Output: the spellings. */
+const techPackSpellings = values => values.filter(Boolean).flatMap(value => {
+  const number = String(value).replace(/^(?:tech\s*pack|tp)[\s:#-]*/i, '');
+  return [value, `tp ${number}`, `tp${number}`, `tech pack ${number}`];
+});
+
 /**
- * Purpose: Collect everything a user might type to find a document: file name, status and extracted identifiers.
+ * Purpose: Collect everything a user might type to find a document: file name, status and extracted identifiers,
+ * plus the labels the list shows next to them ('Style 1449', 'Quality ID 1845', 'TP 1530'), so copying what is on screen finds it.
  * Input: item - a Tech Pack or PO list entry.
  * Output: one lowercase string to search in.
  */
 export function searchText(item) {
-  return [item.filename, item.status?.replaceAll('_', ' '), item.style_number, item.design_number, ...(item.design_numbers || []), item.tech_pack_number,
-    item.linked_to, ...(item.contract_numbers || []), ...(item.tech_pack_references || [])]
+  return [item.filename, item.status?.replaceAll('_', ' '), item.linked_to,
+    ...labelled('style', [item.style_number]),
+    ...labelled('quality id', [item.design_number, ...(item.design_numbers || [])]),
+    ...labelled('contract', item.contract_numbers || []),
+    ...techPackSpellings([item.tech_pack_number, ...(item.tech_pack_references || [])])]
     .filter(Boolean).join(' ').toLowerCase();
 }
 

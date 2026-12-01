@@ -21,6 +21,7 @@ import './reference-ui.css';
 import './login-motion.css';
 import './dropdowns.css';
 import './brand-logo.css';
+import './review-summary.css';
 
 // The Plies, Usage, Users and Activity log pages are their own pages at /plies, /usage, /admin/users and /admin/audit; every other address shows the review screen.
 const path = window.location.pathname;

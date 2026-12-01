@@ -173,6 +173,24 @@ def test_large_model_is_not_reported_as_infeasible():
     assert not result.secondary_optimal
 
 
+def test_one_marker_plan_keeps_minimum_plies_when_a_smaller_marker_allows_it():
+    # PO 361870 interlining: a 58-set marker fits (capacity 71) but would only be cut 5 high.
+    result = planner.solve_plan(inputs((70, 180, 20, 20), capacity=71, maximum=100, minimum=10))
+    assert result.status == "OPTIMAL" and result.marker_count == 1
+    assert result.lays == [planner.Lay((7, 18, 2, 2), 10)]
+
+
+def test_one_marker_plan_does_not_add_lays_to_reach_minimum_plies():
+    # Halving the marker would need 2 lays; keep the bigger marker and its single 6-ply lay.
+    result = planner.solve_plan(inputs((12, 12), capacity=4, maximum=10, minimum=8))
+    assert result.lays == [planner.Lay((2, 2), 6)]
+
+
+def test_one_marker_plan_falls_back_to_biggest_marker_when_minimum_is_unreachable():
+    result = planner.solve_plan(inputs((4, 8), capacity=6, maximum=100, minimum=10))
+    assert result.lays == [planner.Lay((2, 4), 2)]
+
+
 def test_huge_single_size_does_not_allocate_unbounded_lays():
     result = planner.solve_plan(inputs((10**12,), 1))
     assert result.status == "MODEL_TOO_LARGE"

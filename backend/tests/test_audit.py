@@ -54,3 +54,37 @@ def test_the_log_is_closed_to_signed_out_visitors_and_non_admins():
     from app.auth import require_user
     app.dependency_overrides[require_user] = lambda: SimpleNamespace(id=uuid4(), is_admin=False)
     assert client.get('/api/audit').status_code == 403
+
+
+def test_search_matches_every_word_in_any_order_and_treats_wildcards_as_text():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from app.auth import require_admin
+    from app.models import AuditLog
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    AuditLog.__table__.create(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    with sessions() as session:
+        for email, name, target in [('ann@x.com', 'Ann Lee', 'TP_1530.pdf'), ('bob@x.com', 'Bob Ray', 'TP-1530 copy.pdf'),
+                                    ('cat@x.com', 'Cat Moe', '100% cotton.pdf'), ('dan@x.com', 'Dan Fox', '1000 cotton.pdf')]:
+            session.add(AuditLog(user_email=email, user_name=name, action='techpack.edit', target_type='techpack',
+                                 target_id=str(uuid4()), target_name=target, details={}))
+        session.commit()
+    original, audit.SessionLocal = audit.SessionLocal, sessions
+    try:
+        app = FastAPI(); app.include_router(audit.router)
+        app.dependency_overrides[require_admin] = lambda: SimpleNamespace(id=uuid4(), is_admin=True)
+        client = TestClient(app)
+
+        def found(search):
+            return sorted(item['target_name'] for item in client.get('/api/audit', params={'search': search}).json()['items'])
+
+        assert found('lee ann') == found('ann lee') == ['TP_1530.pdf']   # words in any order
+        assert found('bob 1530') == ['TP-1530 copy.pdf']                 # words across name and file
+        assert found('TP_1530') == ['TP_1530.pdf']                       # _ is not a wildcard
+        assert found('_') == ['TP_1530.pdf']
+        assert found('100%') == ['100% cotton.pdf']                      # % is not a wildcard
+        assert len(found('   ')) == 4 and found('zzz') == []
+    finally:
+        audit.SessionLocal = original

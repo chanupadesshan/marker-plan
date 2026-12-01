@@ -211,8 +211,16 @@ def solve_plan(inputs: PlannerInput,
     divisor = reduce(gcd, quantities)
     primitive = tuple(q // divisor for q in quantities)
     if sum(primitive) <= capacity:
-        multiplier = max(k for k in range(1, min(capacity // sum(primitive), divisor) + 1)
-                         if divisor % k == 0)
+        multipliers = [k for k in range(1, min(capacity // sum(primitive), divisor) + 1) if divisor % k == 0]
+
+        def lay_total(k):
+            return -(-(divisor // k) // inputs.max_plies)
+
+        # The biggest marker gives the fewest lays. Among multipliers with that same lay count, prefer the
+        # biggest one whose plies still reach the normal minimum, so a lone lay is not cut needlessly thin.
+        fewest = lay_total(multipliers[-1])
+        meets_minimum = [k for k in multipliers if lay_total(k) == fewest and divisor // k >= inputs.min_plies]
+        multiplier = meets_minimum[-1] if meets_minimum else multipliers[-1]
         marker = expand(tuple(c * multiplier for c in primitive))
         total_plies = divisor // multiplier
         if (total_plies + inputs.max_plies - 1) // inputs.max_plies > 10000:
