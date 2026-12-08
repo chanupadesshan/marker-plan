@@ -537,3 +537,8 @@ button.topbar-link { font-family: inherit; cursor: pointer; }
 .nesting-marker input:not([type="checkbox"]) { padding: 7px; width: 100%; min-width: 55px; box-sizing: border-box; }
 .nesting-confirm { display: flex !important; align-items: center; gap: 8px; margin: 14px 0; }
 .nesting-confirm input { width: auto; }
+
+/* "Same piece for all sizes" tick under a material's consumption in the cutting settings. */
+td div:has(> .plan-same-piece) { flex-wrap: wrap; }
+.plan-same-piece { display: flex; align-items: center; gap: 6px; flex-basis: 100%; font-size: 12px; white-space: nowrap; }
+.plan-table .plan-same-piece input { width: auto; min-width: 0; }

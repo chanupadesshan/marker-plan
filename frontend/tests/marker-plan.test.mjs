@@ -65,9 +65,9 @@ test('form errors block impossible settings before the request is sent', () => {
   const errors = planFormErrors({ table_length_m: '', min_plies: '0', time_limit_seconds: '500' }, [
     { key: 'b', settings: { consumption: '', unit: 'm', max_plies: 'x' } }]);
   assert.deepEqual(Object.keys(errors.form).sort(), ['min_plies', 'table_length_m', 'time_limit_seconds']);
-  // The search time per material is 60 to 300 seconds, and starts at 60.
+  // The search time per material is 60 to 300 seconds, and starts at 300.
   const timeError = value => planFormErrors({ table_length_m: '8', min_plies: '10', time_limit_seconds: value }, []).form.time_limit_seconds;
-  assert.equal(DEFAULT_PLAN_SETTINGS.time_limit_seconds, '60');
+  assert.equal(DEFAULT_PLAN_SETTINGS.time_limit_seconds, '300');
   assert.equal(timeError('59'), 'Enter 60 to 300 seconds.');
   assert.equal(timeError('20'), 'Enter 60 to 300 seconds.');
   assert.equal(timeError('301'), 'Enter 60 to 300 seconds.');

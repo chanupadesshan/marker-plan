@@ -5,13 +5,13 @@ The solver (app/marker_planner) chooses marker size combinations and lay plies s
 size is produced exactly. It does not nest pattern pieces or measure real fabric use, so
 nothing here reports marker lengths, efficiency or fabric savings.
 """
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 from time import monotonic
 from pydantic import Field, field_validator, model_validator
-from .marker_planner import PlannerInput, PlanResult, capacity_from_length, solve_plan, validate_plan
+from .marker_planner import Lay, PlannerInput, PlanResult, capacity_from_length, solve_plan, validate_plan
 from .marker_planner.planner import _validate_inputs
 from .po_merge import number
 from .techpack_schema import StrictModel, Colorway
@@ -20,8 +20,11 @@ from .techpack_schema import StrictModel, Colorway
 LENGTH_UNITS = {'m': Decimal('1'), 'cm': Decimal('0.01'), 'mm': Decimal('0.001'), 'yd': Decimal('0.9144')}
 # Statuses that come with a complete, validated plan.
 PLAN_STATUSES = ('OPTIMAL', 'FEASIBLE')
-# The least search time per material a plan may ask for, and the value used when none is given.
+# The least and most search time per material a plan may ask for, and the value used when none is given.
+# The default is the most: easy orders stop as soon as their plan is proven, so only hard ones use the full time.
 MIN_TIME_LIMIT_SECONDS = 60.0
+MAX_TIME_LIMIT_SECONDS = 300.0
+DEFAULT_TIME_LIMIT_SECONDS = MAX_TIME_LIMIT_SECONDS
 
 
 # Purpose: One printed size line of a chosen purchase order, sent as extracted (text quantity).
@@ -78,6 +81,12 @@ class PlanMaterial(StrictModel):
     composition: str | None = Field(default=None, max_length=1000)
     colorways: list[Colorway] = Field(default_factory=list, max_length=100)
     page_number: int | None = None
+    sheet: str | None = Field(default=None, max_length=31, pattern=r'^[^\[\]:*?/\\]+$')
+    contracts: list[str] | None = Field(default=None, max_length=100)
+    # same_piece: the piece is identical on every size, so all sizes are cut as one. The server then lists the total
+    # under piece_size, the plan's biggest size, as the production sheet does.
+    same_piece: bool = False
+    piece_size: str | None = Field(default=None, max_length=100)
     consumption: Decimal = Field(gt=0, le=100_000)
     unit: Literal['m', 'cm', 'mm', 'yd'] = 'm'
     max_plies: int = Field(ge=1, le=1_000_000)
@@ -86,7 +95,7 @@ class PlanMaterial(StrictModel):
 
 # Purpose: A request to plan the cutting of the chosen POs for each chosen material.
 # Input: orders, materials, table_length_m (usable table length in metres), min_plies (normal minimum
-# layers per lay) and time_limit_seconds (solver budget for each material, 60 to 300 seconds; 60 if not given).
+# layers per lay) and time_limit_seconds (solver budget for each material, 60 to 300 seconds; 300 if not given).
 # Output: a validated PlanRequest.
 class PlanRequest(StrictModel):
     tech_pack_id: UUID | None = None
@@ -97,12 +106,14 @@ class PlanRequest(StrictModel):
     materials: list[PlanMaterial] = Field(min_length=1, max_length=50)
     table_length_m: Decimal = Field(gt=0, le=1000)
     min_plies: int = Field(ge=1, le=1_000_000)
-    time_limit_seconds: float = Field(default=MIN_TIME_LIMIT_SECONDS, ge=MIN_TIME_LIMIT_SECONDS, le=300)
+    time_limit_seconds: float = Field(default=DEFAULT_TIME_LIMIT_SECONDS, ge=MIN_TIME_LIMIT_SECONDS, le=MAX_TIME_LIMIT_SECONDS)
 
     @model_validator(mode='after')
     def validate_nesting(self):
         known = {' '.join(str(row.size or '').split()).casefold() for order in self.orders for row in order.size_rows}
         for material in self.materials:
+            if material.same_piece and material.nesting_markers:
+                raise ValueError('A same-piece material cannot also use verified markers.')
             for marker in material.nesting_markers:
                 if marker.length_m > self.table_length_m:
                     raise ValueError('Every verified marker length must fit the usable table length.')
@@ -191,6 +202,182 @@ def order_demand(orders):
     if not sum(quantities):
         raise PlanInputError(['The chosen purchase orders have no garments to cut.'])
     return OrderDemand(tuple(sizes), tuple(quantities), warnings)
+
+
+def one_piece(quantities, sizes, material):
+    """
+    Purpose: Add up every size of a material whose piece is the same for all sizes.
+    Input: quantities - one per size; sizes - the size labels; material - a PlanMaterial.
+    Output: the quantities unchanged, or the whole total under the material's piece_size and 0 elsewhere.
+    """
+    if not material.same_piece or material.piece_size is None:
+        return list(quantities)
+    wanted = ' '.join(material.piece_size.split()).casefold()
+    place = next(index for index, size in enumerate(sizes) if ' '.join(size.split()).casefold() == wanted)
+    return [sum(quantities) if index == place else 0 for index in range(len(sizes))]
+
+
+def with_piece_sizes(materials, demand):
+    """
+    Purpose: Choose the size column that holds the total of each same-piece material: the plan's biggest size.
+    Input: materials - the PlanMaterials of a request; demand - the OrderDemand of all selected contracts.
+    Output: the PlanMaterials with piece_size set for same-piece materials and cleared for the others.
+    """
+    biggest = demand.sizes[max(range(len(demand.sizes)), key=lambda i: demand.quantities[i])]
+    return [material.model_copy(update={'piece_size': biggest if material.same_piece else None}) for material in materials]
+
+
+def with_all_colorways(materials, extraction):
+    """
+    Purpose: A BOM printed over several pages gives each page only some garment colourways, so a material row picked on one
+    page does not know the colours of the others. Add the missing colourways from the same material's rows elsewhere in the
+    Tech Pack (same material code and placement).
+    Input: materials - the PlanMaterials of a request; extraction - the Tech Pack's saved extraction as a dict.
+    Output: the PlanMaterials, each with the colourways it already had plus any it was missing. Nothing is overwritten.
+    """
+    rows = list(extraction.get('materials') or [])
+    for table in extraction.get('page_tables') or []:
+        rows += table.get('materials') or []
+    completed = []
+    for material in materials:
+        ways = list(material.colorways)
+        known = {way.code for way in ways}
+        for row in rows:
+            if row.get('material_code') != material.material_code or row.get('placement') != material.placement:
+                continue
+            for way in row.get('colorways') or []:
+                if way.get('code') and way['code'] not in known:
+                    known.add(way['code'])
+                    ways.append(Colorway.model_validate(way))
+        completed.append(material.model_copy(update={'colorways': ways[:100]}))
+    return completed
+
+
+def not_used(colorway):
+    """
+    Purpose: Tell whether a BOM colourway entry says the material is not used for that garment colourway.
+    Input: colorway - a Colorway.
+    Output: True when its material colour name reads NOT USED (any case or spacing).
+    """
+    return ' '.join((colorway.material_color_name or '').split()).upper() == 'NOT USED'
+
+
+def used_orders(material, orders):
+    """
+    Purpose: Keep only the contracts a material is used on. When the material lists its contracts, only those are kept. A
+    contract is also skipped when the BOM colourway that matches its Color ID says NOT USED; a contract with no matching
+    colourway is kept.
+    Input: material - a PlanMaterial; orders - a list of PlanOrder.
+    Output: the PlanOrders the material is used on, in their original order.
+    """
+    kept = []
+    for order in orders:
+        if material.contracts is not None and (order.label or '') not in material.contracts:
+            continue
+        matching = [way for way in material.colorways if way.code and way.code == order.color_id]
+        if matching and all(not_used(way) for way in matching):
+            continue
+        kept.append(order)
+    return kept
+
+
+def material_demand(orders, material, sizes):
+    """
+    Purpose: Add up the size rows of only the contracts a material is used on, on the plan's full size list, so every
+    material of a plan shares the same size order and sizes it does not need have quantity 0.
+    Input: orders - the plan's PlanOrders; material - a PlanMaterial; sizes - the plan's size labels.
+    Output: an OrderDemand with the plan's sizes (all zero when the material is not used on any contract).
+    """
+    kept = used_orders(material, orders)
+    quantities = [0] * len(sizes)
+    warnings = []
+    if kept:
+        demand = order_demand(kept)
+        place = {' '.join(size.split()).casefold(): index for index, size in enumerate(sizes)}
+        for size, quantity in zip(demand.sizes, demand.quantities):
+            quantities[place[' '.join(size.split()).casefold()]] = quantity
+        warnings = demand.warnings
+    return OrderDemand(tuple(sizes), tuple(one_piece(quantities, sizes, material)), warnings)
+
+
+def material_colour(material, order):
+    """
+    Purpose: Find the colour of the material used for one contract: the BOM colourway that matches the contract's Color ID.
+    Input: material - a PlanMaterial; order - a PlanOrder.
+    Output: the material colour code (for example '4209'); the contract's own Color ID when the BOM has no matching
+    colourway; '' when neither exists.
+    """
+    for colorway in material.colorways:
+        if colorway.code and colorway.code == order.color_id and colorway.material_color_code:
+            return colorway.material_color_code
+    return order.color_id or ''
+
+
+def colour_groups(material, orders):
+    """
+    Purpose: Group contracts by the colour of the material they use.
+    Input: material - a PlanMaterial; orders - the PlanOrders the material is used on.
+    Output: a list of (colour code, [PlanOrder, ...]) in the order the colours first appear.
+    """
+    groups = {}
+    for order in orders:
+        groups.setdefault(material_colour(material, order), []).append(order)
+    return list(groups.items())
+
+
+@dataclass
+class ColourParts:
+    """
+    A material planned colour by colour: total - the PlannerInput for all its colours together (used to check the combined
+    plan) and parts - one (colour code, PlannerInput) for each material colour.
+    """
+    total: PlannerInput
+    parts: list
+
+
+def colour_parts(demand, total, material, orders, request):
+    """
+    Purpose: Prepare to plan a material once per material colour, so every colour has its own markers and plies and the
+    Excel can show one column per colour. Materials with verified (real) markers are not split here.
+    Input: demand - the material's OrderDemand; total - its PlannerInput; material - the PlanMaterial; orders - the PlanOrders it
+    is used on; request - the PlanRequest.
+    Output: a ColourParts when the contracts use more than one material colour, otherwise None.
+    """
+    if material.nesting_markers:
+        return None
+    groups = colour_groups(material, orders)
+    if len(groups) < 2:
+        return None
+    return ColourParts(total, [(colour, planner_input(material_demand(members, material, demand.sizes), material, request))
+                               for colour, members in groups])
+
+
+def run_by_colour(plan, on_progress=None, prefix=''):
+    """
+    Purpose: Plan each material colour on its own and combine the lays into one plan for the material, checked against the
+    material's total demand. Markers with the same ratio are shared between colours automatically.
+    Input: plan - a ColourParts; on_progress - optional callback for each ProgressEvent; prefix - marker ID prefix.
+    Output: a result dict like run_material's. The status is FEASIBLE (the marker count is not proven minimal across
+    colours); a colour that cannot be planned makes the whole material fail with that colour's reason.
+    """
+    started = monotonic()
+    lays = []
+    for colour, data in plan.parts:
+        part = run_material(data, on_progress)
+        if part['status'] not in PLAN_STATUSES:
+            return failure(part['status'], f'Colour {colour or "(none)"}: {part["message"]}')
+        lays += [Lay(tuple(lay['counts']), lay['plies']) for lay in part['lays']]
+    lays.sort(key=lambda lay: -lay.plies)  # a plan lists its lays with the most plies first
+    try:
+        # Every colour already passed all the rules on its own, including the minimum plies (each colour has its own final
+        # lay), so the combined plan is checked for exact quantities, capacity and the maximum plies only.
+        validate_plan(replace(plan.total, min_plies=1), lays)
+    except ValueError as exc:
+        return failure('ERROR', f'The combined colour plans failed independent validation: {exc}')
+    result = PlanResult('FEASIBLE', lays, len({lay.marker for lay in lays}), elapsed_seconds=monotonic() - started,
+                        message='Planned colour by colour: each material colour has its own markers and plies, and markers '
+                                'with the same ratio are shared. The marker count is not proven minimal across colours.')
+    return {**summarize(plan.total, result, True, prefix), 'planned_by_colour': True}
 
 
 def consumption_in_metres(material):

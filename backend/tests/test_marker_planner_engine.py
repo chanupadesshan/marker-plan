@@ -191,6 +191,16 @@ def test_one_marker_plan_falls_back_to_biggest_marker_when_minimum_is_unreachabl
     assert result.lays == [planner.Lay((2, 4), 2)]
 
 
+def test_many_size_order_finds_markers_as_good_as_the_manual_plan():
+    # Contracts 361091-361094, fabric 1645: the marker maker cut these 27 sizes with 5 markers.
+    quantities = (238, 399, 651, 770, 700, 532, 196, 77, 91, 91, 77, 42, 7, 98, 49, 7, 28, 112, 42, 56, 14, 28, 7, 7, 28, 14, 7)
+    data = planner.PlannerInput(tuple(f'Size{i}' for i in range(len(quantities))), quantities, 20, 500, 5, 20.0)
+    result = planner.solve_plan(data)
+    assert result.status in ('OPTIMAL', 'FEASIBLE')
+    planner.validate_plan(data, result.lays)
+    assert result.marker_count <= 5
+
+
 def test_huge_single_size_does_not_allocate_unbounded_lays():
     result = planner.solve_plan(inputs((10**12,), 1))
     assert result.status == "MODEL_TOO_LARGE"

@@ -41,6 +41,22 @@ function MaterialProgress({ entry, timeLimit }) {
  * Input: entry - the material's job entry; sizes - size labels in order; timeLimit - search time in seconds.
  * Output: the material's plan panel.
  */
+function ColourPlies({ colours, markers }) {
+  const rows = markers.map(marker => ({ ...marker, plies: colours.map(colour => colour.plies[marker.id] || 0) }));
+  const pieces = index => rows.reduce((sum, row) => sum + row.sets_per_marker * row.plies[index], 0);
+  return <>
+    <h4 className="selection-subheading">Plies by colour</h4>
+    <div className="table-scroll plan-table"><table><thead><tr><th>Marker</th>
+      {colours.map(colour => <th key={colour.label}>{colour.label}<div>PO {colour.contracts.join(', ')}</div></th>)}<th>Total plies</th></tr></thead>
+      <tbody>
+        {rows.map(row => <tr key={row.id}><td><strong>{row.id}</strong></td>
+          {row.plies.map((plies, index) => <td key={colours[index].label}>{plies || '—'}</td>)}<td>{row.total_plies}</td></tr>)}
+        <tr><td><strong>Pieces cut</strong></td>{colours.map((colour, index) => <td key={colour.label}><strong>{pieces(index)}</strong></td>)}
+          <td><strong>{colours.reduce((sum, colour, index) => sum + pieces(index), 0)}</strong></td></tr>
+      </tbody></table></div>
+  </>;
+}
+
 function MaterialPlan({ entry, sizes, timeLimit }) {
   const result = entry.result;
   const outcome = result ? planOutcome(result, timeLimit) : null;
@@ -55,6 +71,7 @@ function MaterialPlan({ entry, sizes, timeLimit }) {
       <span>Capacity {entry.capacity} sets per marker{entry.capacity_basis === 'verified_nesting' ? ' (verified combinations only)' : ' (estimated)'}</span>
       <span>Consumption {entry.consumption} {entry.unit}{entry.unit !== 'm' ? ` (${entry.consumption_m} m)` : ''}</span>
       <span>Max {entry.max_plies} plies per lay</span>
+      {entry.same_piece && <span>Same piece for all sizes (total listed under {String(entry.piece_size).replace(/^-/, '')})</span>}
       {result && planned && <><span>{result.marker_count} unique markers{Number.isInteger(result.marker_lower_bound) ? ` (lower bound ${result.marker_lower_bound})` : ''}</span>
         <span>{result.lay_count} lays</span></>}
       {result && result.status !== 'INVALID_INPUT' && <span>Solved in {solveTimeText(result.elapsed_seconds)}</span>}
@@ -70,6 +87,9 @@ function MaterialPlan({ entry, sizes, timeLimit }) {
         {planned && <p>Checked by the independent validator: exact quantity for every size, capacity, ply limits, non-increasing plies and the final-lay rule.</p>}
       </details>
       {planned && <>
+        {entry.colour_split_missing && <p className="plan-message" role="alert">This material has several colours, but these plies
+          could not be divided between them. Do not cut from this plan without checking the colours.</p>}
+        {entry.colour_plies?.length > 0 && <ColourPlies colours={entry.colour_plies} markers={result.markers}/>}
         <h4 className="selection-subheading">Unique markers</h4>
         <div className="table-scroll plan-table"><table><thead><tr><th>Marker</th>{sizes.map(size => <th key={size}>{size}</th>)}
           <th>Sets per marker</th>{entry.capacity_basis === 'verified_nesting' && <th>Verified length (m)</th>}<th>Lays (plies)</th><th>Total plies</th><th>Sets cut</th></tr></thead>
@@ -205,6 +225,9 @@ export default function MarkerCuttingPlan({ extraction, plyInfo, materialKeys = 
                 disabled={locked} aria-invalid={Boolean(problems.consumption)} onChange={event => updateMaterial(entry, { consumption: event.target.value })}/>
               <select aria-label={`Consumption unit for ${entry.row.material_code || 'material'}`} value={entry.settings.unit} disabled={locked}
                 onChange={event => updateMaterial(entry, { unit: event.target.value })}>{LENGTH_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>
+              <label className="plan-same-piece"><input type="checkbox" aria-label={`Same piece for all sizes of ${entry.row.material_code || 'material'}`}
+                checked={Boolean(entry.settings.same_piece)} disabled={locked || Boolean(entry.settings.nesting_markers?.length)}
+                onChange={event => updateMaterial(entry, { same_piece: event.target.checked })}/> Same piece for all sizes</label>
             </div>{problems.consumption && <em className="field-error">{problems.consumption}</em>}</td>
             <td>{listed
               ? <select aria-label={`Choose maximum plies for ${name}`} value={entry.settings.max_plies} disabled={locked}

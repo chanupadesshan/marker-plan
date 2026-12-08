@@ -54,6 +54,61 @@ def baseline(data):
     return split_totals(data, patterns)
 
 
+def _stacked(data, capacity, unit, deadline):
+    """One "most plies first" plan: choose a ply height, put floor(remaining / plies) of each size on the marker,
+    cut it, and repeat on what is left. Returns {marker: total plies}, or None when the time runs out."""
+    remaining = list(data.quantities)
+    totals = defaultdict(int)
+    while any(remaining):
+        if monotonic() >= deadline:
+            return None
+        order = sorted(range(len(remaining)), key=lambda i: -remaining[i])
+        heights = {quantity // copies // unit * unit for quantity in remaining if quantity
+                   for copies in range(1, min(capacity, quantity) + 1)} - {0}
+        # Prefer heights that respect the normal minimum; below it only when nothing else is left.
+        heights = {h for h in heights if h >= data.min_plies} or heights or {min(q for q in remaining if q)}
+        best = None
+        for height in heights:
+            marker, room = [0] * len(remaining), capacity
+            for i in order:
+                marker[i] = min(remaining[i] // height, room)
+                room -= marker[i]
+            covered = height * (capacity - room)
+            if covered and (best is None or (covered, height) > best[:2]):
+                best = covered, height, tuple(marker)
+        if best is None:
+            return None
+        _, height, marker = best
+        # Cut the marker as high as the sizes on it allow, keeping the leftovers multiples of the order's common unit.
+        copies = min(remaining[i] // count for i, count in enumerate(marker) if count)
+        height = copies // unit * unit or copies
+        totals[marker] += height
+        remaining = [quantity - height * count for quantity, count in zip(remaining, marker)]
+    return totals
+
+
+def stacked_seed(data, deadline):
+    """Starting plans built the way a marker maker works, mixing as many sizes as fit on one marker. Several marker
+    sizes up to the capacity are tried. Returns (best validated plan or None, lays of every validated plan)."""
+    quantities = [q for q in data.quantities if q]
+    if not quantities:
+        return None, []
+    unit = reduce(gcd, quantities)
+    capacity = min(data.capacity, sum(quantities))
+    step = max(1, capacity // 40)
+    best, pool = None, []
+    for size in range(capacity, max(0, capacity // 3), -step):
+        totals = _stacked(data, size, unit, deadline)
+        if monotonic() >= deadline and totals is None:
+            break
+        lays = totals and split_totals(data, totals.items())
+        if lays:
+            pool += lays
+            if best is None or score(lays) < score(best):
+                best = lays
+    return best, pool
+
+
 def pattern_candidates(data, incumbent=(), limit=5000):
     """Complete small-capacity enumeration, otherwise bounded useful mixed-size ratios."""
     from .planner import _candidates

@@ -248,7 +248,13 @@ def solve_plan(inputs: PlannerInput,
                 min(started + inputs.time_limit_seconds, monotonic() + min(.5, inputs.time_limit_seconds * .05)))
             if shared is not None and (seed is None or score(shared) < score(seed)):
                 seed = shared
-        patterns, complete = pattern_candidates(inputs, seed or ())
+        # Markers mixing many sizes, built "most plies first"; the pattern rules below only mix up to four sizes.
+        from .pattern_search import stacked_seed
+        stacked, extra = stacked_seed(inputs,
+            min(started + inputs.time_limit_seconds, monotonic() + min(5.0, inputs.time_limit_seconds * .1)))
+        if stacked is not None and (seed is None or score(stacked) < score(seed)):
+            seed = stacked
+        patterns, complete = pattern_candidates(inputs, list(seed or ()) + extra)
         lays, proven, _ = optimize_patterns(inputs, patterns, started + inputs.time_limit_seconds,
                                             incumbent=seed, complete=complete, emit=emit)
         if lays is not None:
