@@ -157,6 +157,7 @@ export function buildPlanRequest(orders, materials, settings, source = {}) {
           .filter(key => color[key] != null).map(key => [key, text(color[key], 500)]))) } : {}),
       page_number: Number.isInteger(pageNumber) ? pageNumber : null,
       ...(material.nesting_markers?.length ? { nesting_markers: nestingPayload(material.nesting_markers) } : {}),
+      ...(material.same_piece ? { same_piece: true } : {}),
       consumption: decimalText(material.consumption), unit: material.unit, max_plies: Number(String(material.max_plies).trim()) })),
     table_length_m: decimalText(settings.table_length_m),
     min_plies: Number(String(settings.min_plies).trim()),

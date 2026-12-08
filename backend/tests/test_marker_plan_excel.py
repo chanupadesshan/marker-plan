@@ -129,7 +129,8 @@ def test_multiple_orders_preserve_grouped_and_zero_quantities(client):
               {'label': 'B', 'size_rows': [{'size': ' s ', 'quantity': '20.0'}, {'size': 'M', 'quantity': '20'}]}]
     _, response = export(client, body(orders=orders, materials=[{'material_code': 'R1', 'consumption': '0.1', 'max_plies': 120}]))
     cells, _ = sheet_cells(response.content)
-    assert [int(cells[ref][0]) for ref in ['F4', 'G4', 'F5', 'G5']] == [1000, 0, 20, 20]
+    # Contracts cut in the same fabric colour share one top row, as on the production sheet.
+    assert [int(cells[ref][0]) for ref in ['F4', 'G4']] == [1020, 20] and 'F5' not in cells
 
 
 def test_pending_failed_and_unsaved_plans_cannot_be_exported(client, monkeypatch):

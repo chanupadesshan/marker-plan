@@ -93,7 +93,7 @@ function StylesPanel({ busy, canUpload, onUpload }) {
   return <div role="tabpanel" id="panel-styles" className="side-panel">
     {canUpload && <>
       <div className={`side-upload ${file ? 'has-file' : ''}`}>
-        <input ref={input} className="visually-hidden" type="file" accept="application/pdf,.pdf" aria-label="Choose Tech Pack PDF"
+        <input ref={input} className="visually-hidden" type="file" accept="application/pdf,.pdf,.xlsx" aria-label="Choose Tech Pack PDF or BOM workbook"
           disabled={busy} onChange={event => {
             const selected = event.target.files?.[0];
             if (selected) setFile(selected);
@@ -102,12 +102,12 @@ function StylesPanel({ busy, canUpload, onUpload }) {
         <button type="button" className="side-upload-picker" disabled={busy} onClick={() => input.current?.click()}>
           {file ? <FileText size={20}/> : <FileUp size={20}/>}
           <span><strong title={file?.name}>{file ? file.name : 'Upload Tech Pack'}</strong>
-            <small>{file ? 'Click to change file' : 'Start a new style from its Tech Pack PDF'}</small></span>
+            <small>{file ? 'Click to change file' : 'Tech Pack PDF, or a BOM workbook (.xlsx) imported as one Tech Pack'}</small></span>
         </button>
         {file && <button type="button" className="icon-button" disabled={busy} aria-label="Remove Tech Pack file" onClick={() => setFile(null)}><X size={15}/></button>}
       </div>
       <button type="button" className="primary-button side-extract" disabled={!file || busy} onClick={extract}>
-        <ScanText size={16}/>{busy ? 'Uploading…' : 'Extract Wovens and Knits'}</button>
+        <ScanText size={16}/>{busy ? 'Uploading…' : file && /\.xlsx$/i.test(file.name) ? 'Import workbook as Tech Pack' : 'Extract Wovens and Knits'}</button>
     </>}
 
     {!canUpload && <p className="side-hint">You can open saved Tech Packs from the Tech Packs tab.</p>}

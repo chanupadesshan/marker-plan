@@ -114,6 +114,12 @@ export const api = {
     form.append('file', file);
     return request('/api/documents/upload', { method: 'POST', body: form });
   },
+  /** Purpose: Import a BOM workbook (.xlsx) as one combined Tech Pack with a generated PDF. Input: file - an .xlsx File. Output: the new Tech Pack's summary. */
+  importXlsx: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request('/api/documents/import-xlsx', { method: 'POST', body: form });
+  },
   /** Purpose: Save corrected extraction data. Input: id; data - the corrected extraction object. Output: { ok, status }. */
   save: (id, data) => request(`/api/documents/${id}/extraction`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
